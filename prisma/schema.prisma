@@ -1,0 +1,206 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model OfficeLocation {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  address      String
+  latitude     Float
+  longitude    Float
+  radiusMeters Int      @default(100)
+  timezone     String   @default("Asia/Jakarta")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users          User[]
+  attendanceLogs AttendanceLog[]
+}
+
+model WorkShift {
+  id                         String   @id @default(cuid())
+  name                       String   @unique
+  startTime                  String
+  endTime                    String
+  lateToleranceMinutes       Int      @default(15)
+  earlyLeaveToleranceMinutes Int      @default(0)
+  isDefault                  Boolean  @default(false)
+  isActive                   Boolean  @default(true)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  users          User[]
+  attendanceLogs AttendanceLog[]
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  employeeCode        String    @unique
+  name                String
+  email               String    @unique
+  passwordHash        String
+  role                String    @default("EMPLOYEE")
+  department          String    @default("Umum")
+  position            String    @default("Staf")
+  phone               String?
+  isActive            Boolean   @default(true)
+
+  faceStatus          String    @default("UNREGISTERED")
+  faceRejectionReason String?
+  faceEnrolledAt      DateTime?
+  faceApprovedAt      DateTime?
+  faceApprovedById    String?
+
+  officeId            String?
+  office              OfficeLocation? @relation(fields: [officeId], references: [id], onDelete: SetNull)
+
+  shiftId             String?
+  shift               WorkShift?      @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  faceProfile         FaceProfile?
+  attendanceLogs      AttendanceLog[]
+  leaveRequests       LeaveRequest[]      @relation("EmployeeLeaves")
+  reviewedLeaves      LeaveRequest[]      @relation("ReviewedLeaves")
+  livenessChallenges  LivenessChallenge[]
+  auditLogs           AuditLog[]
+
+  @@index([role, isActive])
+  @@index([faceStatus])
+}
+
+model FaceProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  descriptorsJson String
+  sampleFrontUrl  String
+  sampleLeftUrl   String
+  sampleRightUrl  String
+  modelVersion    String   @default("vladmandic-face-api-v1")
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model LivenessChallenge {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nonce          String    @unique
+  actionType     String
+  challengesJson String
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, actionType, expiresAt])
+}
+
+model AttendanceLog {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  officeId              String
+  office                OfficeLocation @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  shiftId               String?
+  shift                 WorkShift?     @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  dateKey               String
+  status                String
+
+  clockInAt             DateTime?
+  clockInLat            Float?
+  clockInLng            Float?
+  clockInAccuracy       Float?
+  clockInDistanceMeters Float?
+  clockInFaceSimilarity Float?
+  clockInFaceDistance   Float?
+  clockInPhotoUrl       String?
+  clockInLivenessPassed Boolean        @default(false)
+  clockInLivenessType   String?
+  clockInDeviceTimezone String?
+  clockInIp             String?
+  clockInUserAgent      String?
+  clockInSuspicious     Boolean        @default(false)
+  clockInAnomalyNotes   String?
+
+  clockOutAt             DateTime?
+  clockOutLat            Float?
+  clockOutLng            Float?
+  clockOutAccuracy       Float?
+  clockOutDistanceMeters Float?
+  clockOutFaceSimilarity Float?
+  clockOutFaceDistance   Float?
+  clockOutPhotoUrl       String?
+  clockOutLivenessPassed Boolean       @default(false)
+  clockOutLivenessType   String?
+  clockOutDeviceTimezone String?
+  clockOutIp             String?
+  clockOutUserAgent      String?
+  clockOutSuspicious     Boolean       @default(false)
+  clockOutAnomalyNotes   String?
+
+  lateMinutes           Int            @default(0)
+  workDurationMinutes   Int            @default(0)
+  notes                 String?
+
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@unique([userId, dateKey])
+  @@index([dateKey, status])
+  @@index([officeId, dateKey])
+}
+
+model LeaveRequest {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation("EmployeeLeaves", fields: [userId], references: [id], onDelete: Cascade)
+  type          String
+  startDate     String
+  endDate       String
+  reason        String
+  attachmentUrl String?
+  status        String    @default("PENDING")
+  reviewedById  String?
+  reviewedBy    User?     @relation("ReviewedLeaves", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt    DateTime?
+  reviewNote    String?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([startDate, endDate])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action       String
+  targetType   String
+  targetId     String?
+  metadataJson String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  @@index([action, createdAt])
+}
